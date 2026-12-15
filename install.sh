@@ -19,4 +19,4 @@ else
   echo "  $line"
 fi
 
-rex config reload
+"$repo/reload.sh"

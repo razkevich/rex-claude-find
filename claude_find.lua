@@ -108,7 +108,7 @@ function M.setup_star(opts)
         end
       end
       if #items == 0 then
-        items[1] = { id = "none", title = "No starred tabs", subtitle = "Press " .. (opts.star_key or "cmd+shift+8") .. " on a tab to star it" }
+        items[1] = { id = "none", title = "No starred tabs", subtitle = "Press " .. (opts.star_key or "cmd+shift+s") .. " on a tab to star it" }
       end
       local choice = rex.ui.pick{ title = "Starred tabs", placeholder = "Filter starred tabs", items = items }
       if not choice or choice == "none" then return end
@@ -118,11 +118,11 @@ function M.setup_star(opts)
   }
 
   if opts.starred_key ~= false then
-    rex.bind(opts.starred_key or "cmd+alt+8", "starred_tabs")
+    rex.bind(opts.starred_key or "cmd+s", "starred_tabs")
   end
 
   if opts.star_key ~= false then
-    rex.bind(opts.star_key or "cmd+shift+8", "toggle_star")
+    rex.bind(opts.star_key or "cmd+shift+s", "toggle_star")
   end
 end
 
