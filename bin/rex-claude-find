@@ -9,7 +9,9 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-CACHE = os.path.expanduser("~/.cache/rex-claude-find")
+# REX_CLAUDE_FIND_DEMO points at a prepared cache (see scripts/demo.py) and skips scanning real tabs.
+DEMO = os.environ.get("REX_CLAUDE_FIND_DEMO")
+CACHE = DEMO or os.path.expanduser("~/.cache/rex-claude-find")
 INDEX = os.path.join(CACHE, "index.json")
 PROJECTS = os.path.expanduser("~/.claude/projects")
 SELF = os.path.realpath(__file__)
@@ -114,6 +116,8 @@ def cached_text(sid, jsonl):
 
 
 def build_index():
+    if DEMO:
+        return load_index()
     os.makedirs(CACHE, exist_ok=True)
     sessions = (rex("ls", "--json") or {}).get("sessions", [])
     blocks = []
@@ -185,7 +189,7 @@ def cmd_list(query):
         out.append((not name_hit, -hits, i, r, hits))
     out.sort(key=lambda x: x[:3])
     for _, _, _, r, hits in out:
-        badge = f"\033[33m{hits} hits\033[0m" if hits else ""
+        badge = f"\033[33m{hits} hit{'s' if hits != 1 else ''}\033[0m" if hits else ""
         print(f"{r['block_id']}\t\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
 
 
@@ -221,7 +225,7 @@ def highlight(rendered, terms):
     parts = ANSI_RE.split(rendered)
     # Odd indexes are escape sequences; only touch the visible text between them.
     for i in range(0, len(parts), 2):
-        parts[i] = pat.sub(lambda m: "\x1b[7m" + m.group(0) + "\x1b[27m", parts[i])
+        parts[i] = pat.sub(lambda m: "\x1b[30;103m" + m.group(0) + "\x1b[39;49m", parts[i])
     return "".join(parts)
 
 
@@ -256,12 +260,15 @@ def cmd_preview(line, query):
         if terms:
             hit = next((i for i, ln in enumerate(lines) if any(t.lower() in ln.lower() for t in terms)), 0)
             start = max(0, hit - 4)
+            # Back up to a blank line so a table or list isn't cut in half.
+            while start > 0 and lines[start - 1].strip() and hit - start < 30:
+                start -= 1
         body = "\n".join(lines[start:start + MESSAGE_LINES])
         if start:
             body = f"*… {start} earlier lines*\n\n" + body
         if len(lines) > start + MESSAGE_LINES:
             body += f"\n\n*… {len(lines) - start - MESSAGE_LINES} more lines*"
-        md.append(f"## {who} · {when(m['ts'])}\n\n{body}\n")
+        md.append(f"**{who}** · {when(m['ts'])}\n\n{body}\n")
     sys.stdout.write(highlight(render_markdown("\n---\n\n".join(md), width), terms))
 
 
@@ -290,6 +297,8 @@ def cmd_jump(line):
 
 
 def cmd_refresh():
+    if DEMO:
+        return
     build_index()
     port = os.environ.get("FZF_PORT")
     if port:

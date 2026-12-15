@@ -1,39 +1,53 @@
 # rex-claude-find
 
-Find a Claude Code tab in [Rex](https://www.superlogical.com/rex) by what was said in it.
+Find a Claude Code tab in [Rex](https://www.superlogical.com/rex) by what was said in it, and star the tabs you keep coming back to.
 
-Rex's sidebar filter matches tab names. This adds the same thing for conversations: press
-<kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd>, type, and a floating picker narrows every Claude Code
-tab across all your sessions to the ones whose name or conversation contains your words. Enter jumps to the tab.
+![The picker searching every Claude Code tab for "cluster"](docs/screenshot.png)
+
+Rex's sidebar filter matches tab names. This does the same for conversations: press
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd>, type, and a floating picker narrows every Claude Code tab across all your
+sessions to the ones whose name or conversation contains your words. Enter jumps to the tab.
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd> | Open the picker (**Find Claude Tab…** in the command palette) |
+| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> | Star or unstar the current tab (**Toggle Star on Tab**). Replaces Rex's Toggle Toolbar Layout |
+| <kbd>⌘</kbd><kbd>S</kbd> | Focus Rex's sidebar tab filter. Type `*` to show only starred tabs |
+
+In the picker:
+
+| Key | Action |
+| --- | --- |
+| Enter, double-click | Jump to the tab |
+| Esc | Close |
+| Ctrl-R | Re-scan tabs |
+
+## Searching
 
 - Every word must appear in the tab's name, its session's name, or its conversation (case-insensitive).
-- Name matches rank first, then tabs with the most hits.
-- The preview shows the conversation as rendered Markdown, one block per message, newest first. With a
-  query it shows only the messages containing your words, starting near the match, with the words highlighted.
-- Task notifications, system reminders and compaction summaries are left out.
-- Searches your prompts and Claude's replies, not tool output.
+- Tabs whose name matches come first, then the ones with the most hits. With no query, tabs are listed by most recent activity.
+- The preview shows the conversation as rendered Markdown, one block per message, newest first. With a query it shows
+  only the messages containing your words, starting at the paragraph with the first match, with the words highlighted.
+  Without one it shows the latest 8 messages. Long messages are cut at 40 lines.
+- It searches your prompts and Claude's replies. Tool output, task notifications, system reminders and compaction
+  summaries are left out.
 
-## Starred tabs in the sidebar
+## Starred tabs
 
-<kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> (or **Toggle Star on Tab** in the command palette) puts `* ` in front of
-the current tab's name. <kbd>⌘</kbd><kbd>S</kbd> focuses Rex's sidebar tab filter: type `*` to show only starred
-tabs. Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> again to unstar: the tab's name goes back to whatever its program sets.
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> puts `* ` in front of the current tab's name, so typing `*` in the sidebar
+filter (<kbd>⌘</kbd><kbd>S</kbd>) shows only starred tabs. Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> again to
+unstar: the tab's name goes back to whatever its program sets. **Starred Tabs…** in the command palette lists only
+your starred tabs, across all sessions, and goes to the one you pick.
 
-**Starred Tabs…** in the command palette lists only your starred tabs, across all sessions.
-
-A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works)
-stop until you unstar it.
-
-## How it works
-
-Rex records the `claude --resume <id>` command for each pane running Claude Code, which ties the
-pane to its transcript in `~/.claude/projects`. The picker extracts the conversation text into
-`~/.cache/rex-claude-find` (refreshed when a transcript changes) and filters it with fzf.
+A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works) stop until
+you unstar it.
 
 ## Install
 
 Requires Rex, Python 3 and [fzf](https://github.com/junegunn/fzf). [glow](https://github.com/charmbracelet/glow)
-renders the preview as Markdown; without it the preview shows plain text.
+renders the preview as Markdown; without it the preview is plain text.
 
 ```sh
 brew install fzf glow
@@ -41,8 +55,9 @@ git clone https://github.com/razkevich/rex-claude-find ~/code/rex-claude-find
 ~/code/rex-claude-find/install.sh
 ```
 
-Then turn on **Remote Control** in Rex's Settings → General. The picker switches the app to the
-chosen tab with `rex do session.select`, and Rex refuses app actions from the command line without it.
+Then turn on **Remote Control** in Rex's Settings → General. The picker switches the app to the chosen tab with
+`rex do session.select`, and Rex refuses app actions from the command line without it. Starring and **Starred Tabs…**
+work without it.
 
 `install.sh` adds one line to your `init.lua` and reloads the config:
 
@@ -50,24 +65,31 @@ chosen tab with `rex do session.select`, and Rex refuses app actions from the co
 dofile("/path/to/rex-claude-find/claude_find.lua").setup{ key = "cmd+shift+f" }
 ```
 
-Options for `setup`: `key` (a Rex key string, or `false` for no binding), `star_key` (same, for
-Toggle Star; default `cmd+shift+s`, replacing Rex's Toggle Toolbar Layout), `filter_key` (same, for focusing
-the sidebar filter; default `cmd+s`), `bounds`
-(`{ x, y, w, h }` as fractions of the window), `script` (path to the picker).
-The action is also in the command palette as **Find Claude Tab…**.
+Options for `setup`, each a Rex key string or `false` for no binding:
+
+| Option | Default | Binds |
+| --- | --- | --- |
+| `key` | `cmd+shift+f` | The picker |
+| `star_key` | `cmd+shift+s` | Toggle Star on Tab |
+| `filter_key` | `cmd+s` | Rex's Focus Tab Filter |
+
+Also `bounds` (the picker's `{ x, y, w, h }` as fractions of the window, default `{ 0.08, 0.08, 0.84, 0.84 }`) and
+`script` (path to the picker).
 
 ## Reloading after an update
 
-Rex's app only notices config changes when `init.lua` itself changes, not files it loads. After
-pulling a new version, run `./reload.sh`: it rewrites a marker comment in `init.lua` and reloads the config.
+The Rex app only notices config changes when `init.lua` itself changes, not the files it loads. After pulling a new
+version, run `./reload.sh`: it rewrites a marker comment in `init.lua` and reloads the config.
 
-## Keys
+## How it works
 
-| Key | Action |
-| --- | --- |
-| Enter, double-click | Jump to the tab |
-| Esc | Close |
-| Ctrl-R | Re-scan tabs |
+Rex records the `claude --resume <id>` command for each pane running Claude Code, which ties the pane to its
+transcript in `~/.claude/projects`. The picker extracts the conversation into `~/.cache/rex-claude-find`, refreshed
+when a transcript changes, and filters it with fzf. It opens from the cached list and re-scans your tabs in the
+background.
+
+The screenshot uses made-up conversations: `scripts/demo.py DIR` writes them, and
+`REX_CLAUDE_FIND_DEMO=DIR bin/rex-claude-find` opens the picker on them without scanning your tabs.
 
 ## Limits
 
