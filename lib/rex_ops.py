@@ -7,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SESSION_LABEL = "claude"
-PICKER_BOUNDS = [0.08, 0.08, 0.84, 0.84]
 REX_BUNDLE_ID = "com.superlogical.rex"
 
 
@@ -137,21 +136,3 @@ def resume(claude_sid, cwd, name="claude"):
     cwd = cwd if cwd and os.path.isdir(cwd) else os.path.expanduser("~")
     session_id, window_id, block_id = open_tab(name, cwd, ["claude", "--resume", claude_sid])
     select(session_id, window_id, block_id)
-
-
-def new_conversation(prompt, name="slack"):
-    session_id, window_id, block_id = open_tab(name, os.path.expanduser("~"), ["claude", prompt])
-    select(session_id, window_id, block_id)
-
-
-def open_picker(session_id, command):
-    """Show session_id in the app and open the picker over its current tab."""
-    select(session_id)
-    layer = {
-        "bounds": PICKER_BOUNDS,
-        "focus": True,
-        "layout": {"block": {"flavor": "com.superlogical.terminal.shell", "options": {"command": command}}},
-    }
-    r = run("api", "call", "-s", session_id, "session.new_layer", json.dumps(layer), check=False)
-    if r.returncode != 0:
-        raise RexError(r.stderr.strip() or "Rex couldn't open the picker.")

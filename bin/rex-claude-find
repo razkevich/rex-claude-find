@@ -16,10 +16,6 @@ import rex_ops  # noqa: E402
 DEMO = os.environ.get("REX_CLAUDE_FIND_DEMO")
 CACHE = DEMO or claude_index.DEFAULT_CACHE
 INDEX = os.path.join(CACHE, "index.json")
-# Set by `pick --only`: the picker then lists just these conversations, open or not.
-ONLY = [s for s in os.environ.get("REX_CLAUDE_FIND_ONLY", "").split(",") if s]
-NEW_PROMPT = os.environ.get("REX_CLAUDE_FIND_NEW_PROMPT", "")
-NEW_KEY = "new"
 RESUME_PREFIX = "resume:"
 
 
@@ -51,26 +47,31 @@ def load_index():
 
 
 def all_rows():
+    """Open tabs first, then every other conversation, newest first."""
     tabs = load_index()
-    if not ONLY:
+    if DEMO:
         return tabs
-    rows = []
-    for sid in ONLY:
-        open_tabs = [t for t in tabs if t["claude_session"] == sid]
-        if open_tabs:
-            rows.extend(open_tabs)
-            continue
-        path = claude_index.transcript_path(sid)
-        if not path:
+    open_ids = {t["claude_session"] for t in tabs}
+    closed = []
+    for sid, path in claude_index.transcripts().items():
+        if sid in open_ids:
             continue
         conv = claude_index.conversation(sid, path, CACHE)
-        rows.append({"key": RESUME_PREFIX + sid, "kind": "closed", "claude_session": sid,
-                     "title": conv.title or sid[:8], "session_label": "resume", "txt": conv.txt,
-                     "cwd": conv.cwd, "mtime": conv.mtime})
-    if NEW_PROMPT:
-        rows.append({"key": NEW_KEY, "kind": "new", "title": "＋ New conversation about this thread",
-                     "session_label": "", "txt": None, "mtime": None, "claude_session": None})
-    return rows
+        if not os.path.getsize(conv.txt) > 1:
+            continue
+        closed.append({"key": RESUME_PREFIX + sid, "kind": "closed", "claude_session": sid,
+                       "title": conv.title or sid[:8], "session_label": "resume", "txt": conv.txt,
+                       "cwd": conv.cwd, "mtime": conv.mtime})
+    closed.sort(key=lambda r: -r["mtime"])
+    return tabs + closed
+
+
+def touched(row_, thread):
+    path = claude_index.transcript_path(row_["claude_session"])
+    if not path:
+        return False
+    conv = claude_index.conversation(row_["claude_session"], path, CACHE)
+    return any((c, ts) == thread for c, ts, _ in conv.slack)
 
 
 def ago(ts):
@@ -87,33 +88,32 @@ def row(line):
 
 
 def cmd_list(query):
-    terms = query.lower().split()
+    thread = claude_index.parse_permalink(query)
+    terms = [] if thread else query.lower().split()
     out = []
     for i, r in enumerate(all_rows()):
+        group = 0 if r["kind"] == "open" else 1
         hits = 0
         name_hit = False
-        if r["kind"] == "new":
-            out.append((True, 1, i, r, 0))
-            continue
-        name = (r["title"] + " " + r["session_label"]).lower()
-        if terms:
+        if thread:
+            if not touched(r, thread):
+                continue
+        elif terms:
+            name = (r["title"] + " " + r["session_label"]).lower()
             with open(r["txt"], errors="replace") as f:
                 body = f.read().lower()
             if not all(t in name or t in body for t in terms):
                 continue
             hits = sum(body.count(t) for t in terms)
             name_hit = all(t in name for t in terms)
-        # In --only mode the caller already ranked the conversations, so keep its order.
-        out.append((False if ONLY else not name_hit, 0 if ONLY else -hits, i, r, hits))
-    out.sort(key=lambda x: x[:3])
-    for _, _, _, r, hits in out:
-        if r["kind"] == "new":
-            print(f"{r['key']}\t\033[1;32m{r['title']}\033[0m")
-            continue
+        out.append((group, not name_hit, -hits, i, r, hits))
+    out.sort(key=lambda x: x[:4])
+    for *_, r, hits in out:
         badge = f"\033[33m{hits} hit{'s' if hits != 1 else ''}\033[0m" if hits else ""
-        label = f"\033[35mresume\033[0m\033[2m · {ago(r['mtime'])}" if r["kind"] == "closed" \
-            else f"\033[2m{r['session_label']} · {ago(r['mtime'])}"
-        print(f"{r['key']}\t\033[1m{r['title']}\033[0m  {label}\033[0m  {badge}")
+        if r["kind"] == "closed":
+            print(f"{r['key']}\t\033[2m{r['title']}  resume · {ago(r['mtime'])}\033[0m  {badge}")
+        else:
+            print(f"{r['key']}\t\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
 
 
 ANSI_RE = re.compile(r"(\x1b\[[0-9;]*[A-Za-z])")
@@ -157,11 +157,7 @@ def cmd_preview(line, query):
     if not r:
         return
     width = int(os.environ.get("FZF_PREVIEW_COLUMNS", "100"))
-    if r["kind"] == "new":
-        print("\033[1mStarts a new Claude conversation in a new tab with:\033[0m\n")
-        sys.stdout.write(render_markdown(NEW_PROMPT, width))
-        return
-    terms = query.split()
+    terms = [] if claude_index.parse_permalink(query) else query.split()
     with open(r["txt"][:-4] + ".msgs.json") as f:
         msgs = json.load(f)
     if terms:
@@ -205,9 +201,7 @@ def cmd_jump(line):
     if not r:
         return
     try:
-        if r["kind"] == "new":
-            rex_ops.new_conversation(NEW_PROMPT)
-        elif r["kind"] == "closed":
+        if r["kind"] == "closed":
             rex_ops.resume(r["claude_session"], r["cwd"], r["title"])
         else:
             rex_ops.select(r["session_id"], r["window_id"], r["block_id"])
@@ -228,19 +222,13 @@ def cmd_refresh():
         urllib.request.urlopen(req, timeout=2).read()
 
 
-def cmd_pick(args):
-    if "--only" in args:
-        os.environ["REX_CLAUDE_FIND_ONLY"] = args[args.index("--only") + 1]
-    if "--new-prompt" in args:
-        os.environ["REX_CLAUDE_FIND_NEW_PROMPT"] = args[args.index("--new-prompt") + 1]
+def cmd_pick():
     if not os.path.exists(INDEX):
         build_index()
     me = shlex.quote(SELF)
-    header = "Claude conversations that touched this Slack thread · enter jump/resume" \
-        if "--only" in args else "enter jump · ctrl-r rescan"
     fzf = [
         "fzf", "--ansi", "--disabled", "--delimiter", "\t", "--with-nth", "2..",
-        "--prompt", "claude › ", "--header", header,
+        "--prompt", "claude › ", "--header", "enter jump or resume · paste a Slack link to find its thread · ctrl-r rescan",
         "--layout", "reverse", "--no-sort", "--info", "inline-right",
         "--preview", f"{me} preview {{}} {{q}}", "--preview-window", "right,60%,wrap,~2",
         "--listen",
@@ -258,7 +246,7 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "pick"
     rest = sys.argv[2:]
     if cmd == "pick":
-        cmd_pick(rest)
+        cmd_pick()
     elif cmd == "refresh":
         cmd_refresh()
     elif cmd == "index":
@@ -270,7 +258,7 @@ def main():
     elif cmd == "jump":
         cmd_jump(rest[0])
     else:
-        sys.exit(f"usage: {sys.argv[0]} [pick [--only ID,ID] [--new-prompt TEXT]|index|list Q|preview ROW Q|jump ROW]")
+        sys.exit(f"usage: {sys.argv[0]} [pick|index|list Q|preview ROW Q|jump ROW]")
 
 
 if __name__ == "__main__":

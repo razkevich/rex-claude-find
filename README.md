@@ -5,8 +5,8 @@ Find a Claude Code tab in [Rex](https://www.superlogical.com/rex) by what was sa
 ![The picker searching every Claude Code tab for "cluster"](docs/screenshot.png)
 
 Rex's sidebar filter matches tab names. This does the same for conversations: press
-<kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd>, type, and a floating picker narrows every Claude Code tab across all your
-sessions to the ones whose name or conversation contains your words. Enter jumps to the tab.
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd>, type, and a floating picker narrows every Claude Code conversation, open in a
+tab or not, to the ones whose name or text contains your words. Enter jumps to the tab, or resumes a closed one.
 
 ## Shortcuts
 
@@ -20,14 +20,15 @@ In the picker:
 
 | Key | Action |
 | --- | --- |
-| Enter, double-click | Jump to the tab |
+| Enter, double-click | Jump to the tab, or resume a closed conversation |
 | Esc | Close |
 | Ctrl-R | Re-scan tabs |
 
 ## Searching
 
 - Every word must appear in the tab's name, its session's name, or its conversation (case-insensitive).
-- Tabs whose name matches come first, then the ones with the most hits. With no query, tabs are listed by most recent activity.
+- Open tabs come first, then closed conversations. Within each, names that match come first, then the most hits.
+  With no query, both are listed by most recent activity.
 - The preview shows the conversation as rendered Markdown, one block per message, newest first. With a query it shows
   only the messages containing your words, starting at the paragraph with the first match, with the words highlighted.
   Without one it shows the latest 8 messages. Long messages are cut at 40 lines.
@@ -44,11 +45,15 @@ your starred tabs, across all sessions, and goes to the one you pick.
 A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works) stop until
 you unstar it.
 
-## Open in Rex from Slack
+## Closed conversations and Slack threads
 
-An optional Slack app adds **Open in Rex** and **New Claude chat in Rex** to the ⋯ menu on any Slack message. Open in
-Rex goes to the Claude conversation that read or posted in that message's thread: its tab, a resumed conversation if
-it's closed, or the picker when several match. Setup is in [`slack/README.md`](slack/README.md).
+Below your open tabs, the picker lists every other Claude conversation in `~/.claude/projects`, dimmed and marked
+"resume", newest first. Search covers them too, and Enter on one resumes it with `claude --resume` in a new tab of a
+Rex session called `claude`, in the folder it ran in.
+
+Paste a Slack message link (Slack: ⋯ → Copy link) into the search to list the conversations that touched that
+thread: ones where Claude read it or posted in it with the Slack tools, or where the thread's link appears. A link to
+a reply finds its whole thread.
 
 ## Install
 
@@ -99,8 +104,8 @@ The screenshot uses made-up conversations: `scripts/demo.py DIR` writes them, an
 
 ## Development
 
-Transcript parsing lives in `lib/claude_index.py` and Rex operations in `lib/rex_ops.py`, shared by the picker and
-the Slack process. Run the tests with `uv run --with slack_bolt python -m unittest discover -s tests`.
+Transcript parsing lives in `lib/claude_index.py` and Rex operations in `lib/rex_ops.py`. Run the tests with
+`python3 -m unittest discover -s tests`.
 
 ## Limits
 

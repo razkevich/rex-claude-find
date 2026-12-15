@@ -66,6 +66,19 @@ class SlackRefsTest(unittest.TestCase):
         self.assertEqual(refs[("C9", "1797244187.814939")], "2026-12-02T09:00:00Z")
 
 
+class ParsePermalinkTest(unittest.TestCase):
+    def test_message_link(self):
+        self.assertEqual(claude_index.parse_permalink(" https://acme.slack.com/archives/C9/p1797244187814939 "),
+                         ("C9", "1797244187.814939"))
+
+    def test_reply_link_gives_thread_root(self):
+        link = "https://acme.slack.com/archives/C9/p1797244187814939?thread_ts=1797240000.000100&cid=C9"
+        self.assertEqual(claude_index.parse_permalink(link), ("C9", "1797240000.000100"))
+
+    def test_plain_text(self):
+        self.assertIsNone(claude_index.parse_permalink("migration"))
+
+
 class ParseTest(unittest.TestCase):
     def test_messages_title_cwd(self):
         lines = [json.dumps(e) for e in [

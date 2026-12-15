@@ -95,6 +95,15 @@ def slack_refs(entries):
     return refs
 
 
+def parse_permalink(text):
+    """(channel, thread_ts) for a Slack message link, using the thread root for replies; None otherwise."""
+    m = PERMALINK_RE.search(text.strip())
+    if not m:
+        return None
+    channel, secs, micros, thread = m.groups()
+    return channel, thread or f"{secs}.{micros}"
+
+
 def parse(lines):
     """One pass over transcript lines: title, working folder, cleaned messages and Slack refs."""
     title, cwd, msgs, entries = "", "", [], []
