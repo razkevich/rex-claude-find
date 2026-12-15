@@ -13,6 +13,15 @@ tab across all your sessions to the ones whose name or conversation contains you
 - Star the conversations you care about and switch the list to starred only. Stars follow the Claude
   session, so they survive resuming it in a new pane, and the picker remembers which view you used last.
 
+## Starred tabs in the sidebar
+
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> (or **Toggle Star on Tab** in the command palette) puts `★ ` in front of
+the current tab's name. Type `★` in Rex's sidebar tab filter to show only starred tabs. Press it again to
+unstar: the tab's name goes back to whatever its program sets.
+
+A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works)
+stop until you unstar it.
+
 ## How it works
 
 Rex records the `claude --resume <id>` command for each pane running Claude Code, which ties the
@@ -38,7 +47,8 @@ chosen tab with `rex do session.select`, and Rex refuses app actions from the co
 dofile("/path/to/rex-claude-find/claude_find.lua").setup{ key = "cmd+shift+f" }
 ```
 
-Options for `setup`: `key` (a Rex key string, or `false` for no binding), `bounds`
+Options for `setup`: `key` (a Rex key string, or `false` for no binding), `star_key` (same, for
+Toggle Star; default `cmd+shift+s`), `bounds`
 (`{ x, y, w, h }` as fractions of the window), `script` (path to the picker).
 The action is also in the command palette as **Find Claude Tab…**.
 

@@ -26,6 +26,66 @@ function M.setup(opts)
   if opts.key ~= false then
     rex.bind(opts.key or "cmd+shift+f", "claude_find")
   end
+
+  M.setup_star(opts)
+end
+
+local STAR = "★ "
+
+local function current_window(ctx)
+  local view = assert(rex.call("session.view", { session_id = ctx.session_id }))
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == ctx.window_id or w.focused_block_id == ctx.block_id then
+      return w
+    end
+    for _, layer in ipairs(w.layers or {}) do
+      for _, b in ipairs(layer.blocks or {}) do
+        if b.block_id == ctx.block_id then return w end
+      end
+    end
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == view.active_window_id then return w end
+  end
+end
+
+local function terminal_title(block_id)
+  local ok, res = pcall(rex.block.call, "com.superlogical.terminal", "title", nil, { block_id = block_id })
+  if not ok or type(res) ~= "table" then
+    ok, res = pcall(rex.block.call, "com.superlogical.terminal", "title")
+  end
+  local title = ok and type(res) == "table" and res.title or ""
+  -- Claude Code prefixes its title with ✳ or a braille spinner (U+2800–28FF) while it works.
+  title = title:gsub("^\226\156\179%s*", "")
+  title = title:gsub("^\226[\160-\163].%s*", "")
+  return title
+end
+
+function M.setup_star(opts)
+  rex.action{
+    name = "toggle_star",
+    title = "Toggle Star on Tab",
+    description = "Prefix the tab's name with ★ so the sidebar filter can show starred tabs",
+    keywords = "star favorite pin bookmark",
+    run = function(ctx, args)
+      local w = current_window(ctx)
+      if not w then return end
+      local label = w.label or ""
+      if label:sub(1, #STAR) == STAR then
+        -- An empty label restores Rex's default, which hands the tab's name back to its program.
+        rex.session.set_window_label{ window_id = w.window_id, label = "" }
+        return
+      end
+      local custom = label ~= "" and not label:match("^Window %x+$")
+      local name = custom and label or terminal_title(w.focused_block_id)
+      if name == "" then name = "starred" end
+      rex.session.set_window_label{ window_id = w.window_id, label = STAR .. name }
+    end,
+  }
+
+  if opts.star_key ~= false then
+    rex.bind(opts.star_key or "cmd+shift+s", "toggle_star")
+  end
 end
 
 return M
