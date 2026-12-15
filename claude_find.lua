@@ -30,8 +30,14 @@ function M.setup(opts)
   M.setup_star(opts)
 end
 
-local STAR = "★ "
-local filter_state = os.getenv("HOME") .. "/.local/share/rex-claude-find/filter"
+local STAR = "* "
+-- Tabs starred by earlier versions carry this prefix.
+local OLD_STAR = "★ "
+
+local function star_prefix(label)
+  if label:sub(1, #STAR) == STAR then return STAR end
+  if label:sub(1, #OLD_STAR) == OLD_STAR then return OLD_STAR end
+end
 
 local function current_window(ctx)
   local view = assert(rex.call("session.view", { session_id = ctx.session_id }))
@@ -66,13 +72,13 @@ function M.setup_star(opts)
   rex.action{
     name = "toggle_star",
     title = "Toggle Star on Tab",
-    description = "Prefix the tab's name with ★ so the sidebar filter can show starred tabs",
+    description = "Prefix the tab's name with * so the sidebar filter can show starred tabs",
     keywords = "star favorite pin bookmark",
     run = function(ctx, args)
       local w = current_window(ctx)
       if not w then return end
       local label = w.label or ""
-      if label:sub(1, #STAR) == STAR then
+      if star_prefix(label) then
         -- An empty label restores Rex's default, which hands the tab's name back to its program.
         rex.session.set_window_label{ window_id = w.window_id, label = "" }
         return
@@ -98,10 +104,11 @@ function M.setup_star(opts)
         local view = rex.call("session.view", { session_id = s.session_id }) or {}
         for _, w in ipairs(view.windows or {}) do
           local label = w.label or ""
-          if label:sub(1, #STAR) == STAR then
+          local prefix = star_prefix(label)
+          if prefix then
             items[#items + 1] = {
               id = s.session_id .. " " .. w.window_id,
-              title = label:sub(#STAR + 1),
+              title = label:sub(#prefix + 1),
               subtitle = s.label,
               icon = "star",
             }
@@ -118,43 +125,8 @@ function M.setup_star(opts)
     end,
   }
 
-  rex.action{
-    name = "filter_starred",
-    title = "Toggle Starred Filter",
-    description = "Type ★ into the sidebar tab filter, or clear it",
-    keywords = "star favorite filter sidebar",
-    run = function(ctx, args)
-      -- Rex has no API for the filter's text, so this types into it through System Events,
-      -- which needs Rex to have the Accessibility permission. Without it, fall back to the palette.
-      local probe = rex.exec{ "osascript", "-e",
-        'tell application "System Events" to count windows of (first process whose bundle identifier is "com.superlogical.rex")' }
-      if not (probe and probe.ok) then
-        return rex.invoke("starred_tabs")
-      end
-      local r = rex.exec{ "cat", filter_state }
-      local on = r and r.ok and r.stdout:match("on") ~= nil
-      rex.exec{ "/bin/sh", "-c", 'mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1"',
-                "sh", filter_state, on and "off" or "on" }
-      rex.client.queue("client.sidebar.filter.focus")
-      local keys = on
-        and { 'keystroke "a" using command down', "key code 51", "key code 53" }
-        or { 'keystroke "a" using command down', 'keystroke "★"' }
-      local argv = { "/bin/sh", "-c", 'sleep 0.3; exec osascript "$@"', "sh",
-        "-e", 'tell application "System Events"',
-        "-e", 'if bundle identifier of (first process whose frontmost is true) is not "com.superlogical.rex" then return' }
-      for _, k in ipairs(keys) do
-        argv[#argv + 1] = "-e"
-        argv[#argv + 1] = k
-      end
-      argv[#argv + 1] = "-e"
-      argv[#argv + 1] = "end tell"
-      -- Detached: the filter only gets focus after run returns and the queued action runs.
-      rex.exec.start(argv, { detach = true })
-    end,
-  }
-
-  if opts.starred_key ~= false then
-    rex.bind(opts.starred_key or "cmd+s", "filter_starred")
+  if opts.filter_key ~= false then
+    rex.bind(opts.filter_key or "cmd+s", "client.sidebar.filter.focus")
   end
 
   if opts.star_key ~= false then

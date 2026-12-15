@@ -17,15 +17,11 @@ tab across all your sessions to the ones whose name or conversation contains you
 
 ## Starred tabs in the sidebar
 
-<kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> (or **Toggle Star on Tab** in the command palette) puts `★ ` in front of
-the current tab's name. Type `★` in Rex's sidebar tab filter to show only starred tabs. Press it again to
-unstar: the tab's name goes back to whatever its program sets.
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> (or **Toggle Star on Tab** in the command palette) puts `* ` in front of
+the current tab's name. <kbd>⌘</kbd><kbd>S</kbd> focuses Rex's sidebar tab filter: type `*` to show only starred
+tabs. Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> again to unstar: the tab's name goes back to whatever its program sets.
 
-<kbd>⌘</kbd><kbd>S</kbd> (**Toggle Starred Filter**) types `★` into Rex's sidebar tab filter, so only starred tabs
-show; press it again to clear the filter. Rex has no API for the filter's text, so this types into it through
-System Events, which needs Rex in System Settings → Privacy & Security → Accessibility. It only types while Rex
-is the frontmost app. Without the permission, ⌘S opens **Starred Tabs…** instead: the command palette with only
-your starred tabs, across all sessions.
+**Starred Tabs…** in the command palette lists only your starred tabs, across all sessions.
 
 A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works)
 stop until you unstar it.
@@ -57,7 +53,8 @@ dofile("/path/to/rex-claude-find/claude_find.lua").setup{ key = "cmd+shift+f" }
 ```
 
 Options for `setup`: `key` (a Rex key string, or `false` for no binding), `star_key` (same, for
-Toggle Star; default `cmd+shift+s`, replacing Rex's Toggle Toolbar Layout), `starred_key` (same, for Toggle Starred Filter; default `cmd+s`), `bounds`
+Toggle Star; default `cmd+shift+s`, replacing Rex's Toggle Toolbar Layout), `filter_key` (same, for focusing
+the sidebar filter; default `cmd+s`), `bounds`
 (`{ x, y, w, h }` as fractions of the window), `script` (path to the picker).
 The action is also in the command palette as **Find Claude Tab…**.
 
