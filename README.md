@@ -1,0 +1,51 @@
+# rex-claude-find
+
+Find a Claude Code tab in [Rex](https://www.superlogical.com/rex) by what was said in it.
+
+Rex's sidebar filter matches tab names. This adds the same thing for conversations: press
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd>, type, and a floating picker narrows every Claude Code
+tab across all your sessions to the ones whose name or conversation contains your words. Enter jumps to the tab.
+
+- Every word must appear in the tab's name, its session's name, or its conversation (case-insensitive).
+- Name matches rank first, then tabs with the most hits. The preview shows the matching lines.
+- With no query, tabs are listed by most recent activity, and the preview shows the end of each conversation.
+- Searches your prompts and Claude's replies, not tool output.
+
+## How it works
+
+Rex records the `claude --resume <id>` command for each pane running Claude Code, which ties the
+pane to its transcript in `~/.claude/projects`. The picker extracts the conversation text into
+`~/.cache/rex-claude-find` (refreshed when a transcript changes) and filters it with fzf.
+
+## Install
+
+Requires Rex, Python 3, [fzf](https://github.com/junegunn/fzf) and [ripgrep](https://github.com/BurntSushi/ripgrep).
+
+```sh
+brew install fzf ripgrep
+git clone https://github.com/razkevich/rex-claude-find ~/code/rex-claude-find
+~/code/rex-claude-find/install.sh
+```
+
+`install.sh` adds one line to your `init.lua` and reloads the config:
+
+```lua
+dofile("/path/to/rex-claude-find/claude_find.lua").setup{ key = "cmd+shift+f" }
+```
+
+Options for `setup`: `key` (a Rex key string, or `false` for no binding), `bounds`
+(`{ x, y, w, h }` as fractions of the window), `script` (path to the picker).
+The action is also in the command palette as **Find Claude Tab…**.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| Enter, double-click | Jump to the tab |
+| Esc | Close |
+| Ctrl-R | Re-scan tabs |
+
+## Limits
+
+- Only tabs on the local Rex server are listed.
+- A Claude pane is found once Rex has recorded its resume command, which happens shortly after Claude starts.

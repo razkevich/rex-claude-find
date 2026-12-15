@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+import glob
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+CACHE = os.path.expanduser("~/.cache/rex-claude-find")
+INDEX = os.path.join(CACHE, "index.json")
+PROJECTS = os.path.expanduser("~/.claude/projects")
+SELF = os.path.realpath(__file__)
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def rex(*args):
+    r = subprocess.run(["rex", *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def claude_session_id(session_id, block_id):
+    data = rex("block", "call", "-s", session_id, "-b", block_id, "program_resume_records") or {}
+    for rec in data.get("records", []):
+        if rec.get("program") == "claude" and rec.get("chosen", True):
+            cmd = rec.get("command") or []
+            for i, arg in enumerate(cmd):
+                if arg in ("--resume", "-r", "--session-id") and i + 1 < len(cmd):
+                    if UUID.match(cmd[i + 1]):
+                        return cmd[i + 1]
+    return None
+
+
+def block_title(session_id, block_id):
+    data = rex("block", "call", "-s", session_id, "-b", block_id, "title") or {}
+    return data.get("title") or ""
+
+
+def transcript_path(sid):
+    hits = glob.glob(os.path.join(PROJECTS, "*", sid + ".jsonl"))
+    return max(hits, key=os.path.getmtime) if hits else None
+
+
+def message_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
+    return ""
+
+
+def extract(jsonl, out):
+    title = ""
+    lines = []
+    with open(jsonl, errors="replace") as f:
+        for raw in f:
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            t = e.get("type")
+            if t in ("ai-title", "custom-title"):
+                title = e.get("customTitle") or e.get("aiTitle") or title
+                continue
+            if t not in ("user", "assistant") or e.get("isMeta"):
+                continue
+            text = message_text((e.get("message") or {}).get("content")).strip()
+            if not text or text.startswith("<command-") or text.startswith("<local-command"):
+                continue
+            prefix = "❯ " if t == "user" else "  "
+            lines.extend(prefix + ln for ln in text.splitlines() if ln.strip())
+    with open(out, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return title
+
+
+def cached_text(sid, jsonl):
+    out = os.path.join(CACHE, sid + ".txt")
+    meta = os.path.join(CACHE, sid + ".title")
+    if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(jsonl):
+        title = extract(jsonl, out)
+        with open(meta, "w") as f:
+            f.write(title)
+    with open(meta) as f:
+        return out, f.read()
+
+
+def build_index():
+    os.makedirs(CACHE, exist_ok=True)
+    sessions = (rex("ls", "--json") or {}).get("sessions", [])
+    blocks = []
+    for s in sessions:
+        for b in (rex("block", "ls", "-s", s["session_id"], "--json") or {}).get("blocks", []):
+            if b.get("creator_name") == "com.superlogical.terminal":
+                blocks.append((s, b))
+
+    def probe(item):
+        s, b = item
+        sid = claude_session_id(s["session_id"], b["block_id"])
+        if not sid:
+            return None
+        jsonl = transcript_path(sid)
+        if not jsonl:
+            return None
+        txt, ai_title = cached_text(sid, jsonl)
+        return {
+            "block_id": b["block_id"],
+            "window_id": b.get("window_id"),
+            "session_id": s["session_id"],
+            "session_label": s.get("label") or "",
+            "title": block_title(s["session_id"], b["block_id"]) or ai_title or sid[:8],
+            "claude_session": sid,
+            "txt": txt,
+            "mtime": os.path.getmtime(jsonl),
+        }
+
+    with ThreadPoolExecutor(16) as pool:
+        rows = [r for r in pool.map(probe, blocks) if r]
+    rows.sort(key=lambda r: -r["mtime"])
+    with open(INDEX, "w") as f:
+        json.dump(rows, f)
+    return rows
+
+
+def load_index():
+    with open(INDEX) as f:
+        return json.load(f)
+
+
+def ago(ts):
+    d = time.time() - ts
+    for unit, n in (("d", 86400), ("h", 3600), ("m", 60)):
+        if d >= n:
+            return f"{int(d // n)}{unit}"
+    return "now"
+
+
+def row(line):
+    block_id = line.split("\t", 1)[0]
+    return next((r for r in load_index() if r["block_id"] == block_id), None)
+
+
+def cmd_list(query):
+    terms = query.lower().split()
+    out = []
+    for i, r in enumerate(load_index()):
+        name = (r["title"] + " " + r["session_label"]).lower()
+        hits = 0
+        name_hit = False
+        if terms:
+            with open(r["txt"], errors="replace") as f:
+                body = f.read().lower()
+            if not all(t in name or t in body for t in terms):
+                continue
+            hits = sum(body.count(t) for t in terms)
+            name_hit = all(t in name for t in terms)
+        out.append((not name_hit, -hits, i, r, hits))
+    out.sort(key=lambda x: x[:3])
+    for _, _, _, r, hits in out:
+        badge = f"\033[33m{hits} hits\033[0m" if hits else ""
+        print(f"{r['block_id']}\t\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
+
+
+def cmd_preview(line, query):
+    r = row(line)
+    if not r:
+        return
+    print(f"\033[1m{r['title']}\033[0m\n\033[2m{r['session_label']} · claude --resume {r['claude_session']}\033[0m\n")
+    sys.stdout.flush()
+    terms = query.split()
+    if terms:
+        args = ["rg", "-i", "--color=always", "-n", "-C", "1", "--max-columns", "300"]
+        for t in terms:
+            args += ["-e", t]
+        subprocess.run(args + [r["txt"]])
+    else:
+        with open(r["txt"], errors="replace") as f:
+            tail = f.readlines()[-200:]
+        sys.stdout.write("".join(tail))
+
+
+def app_client():
+    data = rex("client", "ls", "--json") or {}
+    for c in data.get("clients", []):
+        if (c.get("info") or {}).get("kind") == "app":
+            return c["client_id"]
+    return None
+
+
+def cmd_jump(line):
+    r = row(line)
+    if not r:
+        return
+    subprocess.run(["rex", "focus", "-s", r["session_id"], r["block_id"]], capture_output=True)
+    client = app_client()
+    res = subprocess.run(
+        ["rex", *(["-C", client] if client else []), "do", "session.select",
+         f"session_id={r['session_id']}", f"window_id={r['window_id']}"],
+        capture_output=True, text=True,
+    )
+    if res.returncode != 0:
+        print(res.stderr.strip() or "could not switch tabs", file=sys.stderr)
+        input("\nPress Enter to close")
+
+
+def cmd_refresh():
+    build_index()
+    port = os.environ.get("FZF_PORT")
+    if port:
+        import urllib.request
+        me = shlex.quote(SELF)
+        req = urllib.request.Request(f"http://127.0.0.1:{port}", data=f"reload({me} list {{q}})".encode())
+        urllib.request.urlopen(req, timeout=2).read()
+
+
+def cmd_pick():
+    if not os.path.exists(INDEX):
+        build_index()
+    me = shlex.quote(SELF)
+    fzf = [
+        "fzf", "--ansi", "--disabled", "--delimiter", "\t", "--with-nth", "2..",
+        "--prompt", "claude › ", "--header", "Filter Claude tabs by name or conversation text",
+        "--layout", "reverse", "--no-sort", "--info", "inline-right",
+        "--preview", f"{me} preview {{}} {{q}}", "--preview-window", "right,60%,wrap,~3",
+        "--listen",
+        "--bind", f"start:reload({me} list {{q}})+execute-silent({me} refresh &)",
+        "--bind", f"change:reload:{me} list {{q}}",
+        "--bind", f"ctrl-r:execute-silent({me} index)+reload({me} list {{q}})",
+        "--bind", f"enter:become({me} jump {{}})",
+        "--bind", f"double-click:become({me} jump {{}})",
+        "--bind", "esc:abort",
+    ]
+    os.execvp("fzf", fzf)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "pick"
+    rest = sys.argv[2:]
+    if cmd == "pick":
+        cmd_pick()
+    elif cmd == "refresh":
+        cmd_refresh()
+    elif cmd == "index":
+        build_index()
+    elif cmd == "list":
+        cmd_list(" ".join(rest))
+    elif cmd == "preview":
+        cmd_preview(rest[0], " ".join(rest[1:]))
+    elif cmd == "jump":
+        cmd_jump(rest[0])
+    else:
+        sys.exit(f"usage: {sys.argv[0]} [pick|index|list Q|preview ROW Q|jump ROW]")
+
+
+if __name__ == "__main__":
+    main()
