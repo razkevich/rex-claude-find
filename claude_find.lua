@@ -31,6 +31,7 @@ function M.setup(opts)
 end
 
 local STAR = "★ "
+local filter_state = os.getenv("HOME") .. "/.local/share/rex-claude-find/filter"
 
 local function current_window(ctx)
   local view = assert(rex.call("session.view", { session_id = ctx.session_id }))
@@ -117,8 +118,43 @@ function M.setup_star(opts)
     end,
   }
 
+  rex.action{
+    name = "filter_starred",
+    title = "Toggle Starred Filter",
+    description = "Type ★ into the sidebar tab filter, or clear it",
+    keywords = "star favorite filter sidebar",
+    run = function(ctx, args)
+      -- Rex has no API for the filter's text, so this types into it through System Events,
+      -- which needs Rex to have the Accessibility permission. Without it, fall back to the palette.
+      local probe = rex.exec{ "osascript", "-e",
+        'tell application "System Events" to count windows of (first process whose bundle identifier is "com.superlogical.rex")' }
+      if not (probe and probe.ok) then
+        return rex.invoke("starred_tabs")
+      end
+      local r = rex.exec{ "cat", filter_state }
+      local on = r and r.ok and r.stdout:match("on") ~= nil
+      rex.exec{ "/bin/sh", "-c", 'mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1"',
+                "sh", filter_state, on and "off" or "on" }
+      rex.client.queue("client.sidebar.filter.focus")
+      local keys = on
+        and { 'keystroke "a" using command down', "key code 51", "key code 53" }
+        or { 'keystroke "a" using command down', 'keystroke "★"' }
+      local argv = { "/bin/sh", "-c", 'sleep 0.3; exec osascript "$@"', "sh",
+        "-e", 'tell application "System Events"',
+        "-e", 'if bundle identifier of (first process whose frontmost is true) is not "com.superlogical.rex" then return' }
+      for _, k in ipairs(keys) do
+        argv[#argv + 1] = "-e"
+        argv[#argv + 1] = k
+      end
+      argv[#argv + 1] = "-e"
+      argv[#argv + 1] = "end tell"
+      -- Detached: the filter only gets focus after run returns and the queued action runs.
+      rex.exec.start(argv, { detach = true })
+    end,
+  }
+
   if opts.starred_key ~= false then
-    rex.bind(opts.starred_key or "cmd+s", "starred_tabs")
+    rex.bind(opts.starred_key or "cmd+s", "filter_starred")
   end
 
   if opts.star_key ~= false then
