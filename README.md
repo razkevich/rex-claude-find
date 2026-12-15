@@ -27,6 +27,9 @@ git clone https://github.com/razkevich/rex-claude-find ~/code/rex-claude-find
 ~/code/rex-claude-find/install.sh
 ```
 
+Then turn on **Remote Control** in Rex's Settings → General. The picker switches the app to the
+chosen tab with `rex do session.select`, and Rex refuses app actions from the command line without it.
+
 `install.sh` adds one line to your `init.lua` and reloads the config:
 
 ```lua
