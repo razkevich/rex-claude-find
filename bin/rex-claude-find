@@ -59,9 +59,24 @@ def message_text(content):
     return ""
 
 
-def extract(jsonl, out):
+NOISE_TAGS = (
+    "system-reminder", "task-notification", "local-command-stdout", "local-command-stderr",
+    "local-command-caveat", "command-name", "command-message", "command-args",
+    "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook",
+)
+NOISE_RE = re.compile(r"<(%s)>.*?</\1>" % "|".join(NOISE_TAGS), re.S)
+INTERRUPTED_RE = re.compile(r"^\[Request interrupted by user[^\]]*\]$", re.M)
+
+
+def clean(text):
+    text = NOISE_RE.sub("", text)
+    text = INTERRUPTED_RE.sub("", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def extract(jsonl, txt_out, msgs_out):
     title = ""
-    lines = []
+    msgs = []
     with open(jsonl, errors="replace") as f:
         for raw in f:
             try:
@@ -72,23 +87,29 @@ def extract(jsonl, out):
             if t in ("ai-title", "custom-title"):
                 title = e.get("customTitle") or e.get("aiTitle") or title
                 continue
-            if t not in ("user", "assistant") or e.get("isMeta"):
+            if t not in ("user", "assistant") or e.get("isMeta") or e.get("isCompactSummary"):
                 continue
-            text = message_text((e.get("message") or {}).get("content")).strip()
-            if not text or text.startswith("<command-") or text.startswith("<local-command"):
+            text = clean(message_text((e.get("message") or {}).get("content")))
+            if not text:
                 continue
-            prefix = "❯ " if t == "user" else "  "
-            lines.extend(prefix + ln for ln in text.splitlines() if ln.strip())
-    with open(out, "w") as f:
-        f.write("\n".join(lines) + "\n")
+            if msgs and msgs[-1]["role"] == t == "assistant":
+                msgs[-1]["text"] += "\n\n" + text
+            else:
+                msgs.append({"role": t, "ts": e.get("timestamp", ""), "text": text})
+    with open(msgs_out, "w") as f:
+        json.dump(msgs, f)
+    with open(txt_out, "w") as f:
+        f.write("\n".join(m["text"] for m in msgs) + "\n")
     return title
 
 
 def cached_text(sid, jsonl):
     out = os.path.join(CACHE, sid + ".txt")
+    msgs = os.path.join(CACHE, sid + ".msgs.json")
     meta = os.path.join(CACHE, sid + ".title")
-    if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(jsonl):
-        title = extract(jsonl, out)
+    stale = not (os.path.exists(out) and os.path.exists(msgs) and os.path.exists(meta))
+    if stale or os.path.getmtime(msgs) < os.path.getmtime(jsonl):
+        title = extract(jsonl, out, msgs)
         with open(meta, "w") as f:
             f.write(title)
     with open(meta) as f:
@@ -219,22 +240,80 @@ def cmd_list(query):
         print(f"{r['block_id']}\t{star}\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
 
 
+ANSI_RE = re.compile(r"(\x1b\[[0-9;]*[A-Za-z])")
+PREVIEW_MESSAGES = 8
+MESSAGE_LINES = 40
+
+
+def when(ts):
+    try:
+        from datetime import datetime
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return ""
+    return dt.strftime("%H:%M" if dt.date() == datetime.now().date() else "%b %d %H:%M")
+
+
+def render_markdown(md, width):
+    try:
+        r = subprocess.run(["glow", "-s", "dark", "-w", str(width), "-"], input=md,
+                           capture_output=True, text=True, timeout=5)
+        if r.returncode == 0:
+            return r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return md
+
+
+def highlight(rendered, terms):
+    if not terms:
+        return rendered
+    pat = re.compile("|".join(re.escape(t) for t in terms), re.I)
+    parts = ANSI_RE.split(rendered)
+    # Odd indexes are escape sequences; only touch the visible text between them.
+    for i in range(0, len(parts), 2):
+        parts[i] = pat.sub(lambda m: "\x1b[7m" + m.group(0) + "\x1b[27m", parts[i])
+    return "".join(parts)
+
+
 def cmd_preview(line, query):
     r = row(line)
     if not r:
         return
-    print(f"\033[1m{r['title']}\033[0m\n\033[2m{r['session_label']} · claude --resume {r['claude_session']}\033[0m\n")
-    sys.stdout.flush()
+    width = int(os.environ.get("FZF_PREVIEW_COLUMNS", "100"))
     terms = query.split()
+    with open(r["txt"][:-4] + ".msgs.json") as f:
+        msgs = json.load(f)
     if terms:
-        args = ["rg", "-i", "--color=always", "-n", "-C", "1", "--max-columns", "300"]
-        for t in terms:
-            args += ["-e", t]
-        subprocess.run(args + [r["txt"]])
+        low = [t.lower() for t in terms]
+        picked = [m for m in msgs if all(t in m["text"].lower() for t in low)]
+        if not picked:
+            picked = [m for m in msgs if any(t in m["text"].lower() for t in low)]
+        summary = f"{len(picked)} of {len(msgs)} messages match"
     else:
-        with open(r["txt"], errors="replace") as f:
-            tail = f.readlines()[-200:]
-        sys.stdout.write("".join(tail))
+        picked = msgs
+        summary = f"{len(msgs)} messages · latest first"
+    picked = picked[-PREVIEW_MESSAGES:][::-1]
+
+    print(f"\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {summary}\033[0m")
+    print(f"\033[2mclaude --resume {r['claude_session']}\033[0m")
+    sys.stdout.flush()
+
+    md = []
+    for m in picked:
+        who = "❯ You" if m["role"] == "user" else "● Claude"
+        lines = m["text"].splitlines()
+        start = 0
+        if terms:
+            hit = next((i for i, ln in enumerate(lines) if any(t.lower() in ln.lower() for t in terms)), 0)
+            start = max(0, hit - 4)
+        body = "\n".join(lines[start:start + MESSAGE_LINES])
+        if start:
+            body = f"*… {start} earlier lines*\n\n" + body
+        if len(lines) > start + MESSAGE_LINES:
+            body += f"\n\n*… {len(lines) - start - MESSAGE_LINES} more lines*"
+        md.append(f"## {who} · {when(m['ts'])}\n\n{body}\n")
+    sys.stdout.write(highlight(render_markdown("\n---\n\n".join(md), width), terms))
 
 
 def app_client():
@@ -279,7 +358,7 @@ def cmd_pick():
         "fzf", "--ansi", "--disabled", "--delimiter", "\t", "--with-nth", "2..",
         "--prompt", prompt(), "--header", "enter jump · ctrl-s star · ctrl-t starred/all · ctrl-r rescan",
         "--layout", "reverse", "--no-sort", "--info", "inline-right",
-        "--preview", f"{me} preview {{}} {{q}}", "--preview-window", "right,60%,wrap,~3",
+        "--preview", f"{me} preview {{}} {{q}}", "--preview-window", "right,60%,wrap,~2",
         "--listen",
         "--bind", f"start:reload({me} list {{q}})+execute-silent({me} refresh &)",
         "--bind", f"change:reload:{me} list {{q}}",

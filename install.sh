@@ -5,9 +5,11 @@ repo=$(cd "$(dirname "$0")" && pwd)
 config="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
 line="dofile(\"$repo/claude_find.lua\").setup{ key = \"cmd+shift+f\" }"
 
-for tool in rex python3 fzf rg; do
+for tool in rex python3 fzf; do
   command -v "$tool" >/dev/null 2>&1 || { echo "missing dependency: $tool" >&2; exit 1; }
 done
+
+command -v glow >/dev/null 2>&1 || echo "glow not found: the preview will be plain text (brew install glow)" >&2
 
 mkdir -p "$(dirname "$config")"
 touch "$config"

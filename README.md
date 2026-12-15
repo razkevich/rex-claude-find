@@ -7,8 +7,10 @@ Rex's sidebar filter matches tab names. This adds the same thing for conversatio
 tab across all your sessions to the ones whose name or conversation contains your words. Enter jumps to the tab.
 
 - Every word must appear in the tab's name, its session's name, or its conversation (case-insensitive).
-- Name matches rank first, then tabs with the most hits. The preview shows the matching lines.
-- With no query, tabs are listed by most recent activity, and the preview shows the end of each conversation.
+- Name matches rank first, then tabs with the most hits.
+- The preview shows the conversation as rendered Markdown, one block per message, newest first. With a
+  query it shows only the messages containing your words, starting near the match, with the words highlighted.
+- Task notifications, system reminders and compaction summaries are left out.
 - Searches your prompts and Claude's replies, not tool output.
 - Star the conversations you care about and switch the list to starred only. Stars follow the Claude
   session, so they survive resuming it in a new pane, and the picker remembers which view you used last.
@@ -33,10 +35,11 @@ pane to its transcript in `~/.claude/projects`. The picker extracts the conversa
 
 ## Install
 
-Requires Rex, Python 3, [fzf](https://github.com/junegunn/fzf) and [ripgrep](https://github.com/BurntSushi/ripgrep).
+Requires Rex, Python 3 and [fzf](https://github.com/junegunn/fzf). [glow](https://github.com/charmbracelet/glow)
+renders the preview as Markdown; without it the preview shows plain text.
 
 ```sh
-brew install fzf ripgrep
+brew install fzf glow
 git clone https://github.com/razkevich/rex-claude-find ~/code/rex-claude-find
 ~/code/rex-claude-find/install.sh
 ```
