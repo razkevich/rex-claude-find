@@ -44,6 +44,12 @@ your starred tabs, across all sessions, and goes to the one you pick.
 A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works) stop until
 you unstar it.
 
+## Open in Rex from Slack
+
+An optional Slack app adds **Open in Rex** and **New Claude chat in Rex** to the ⋯ menu on any Slack message. Open in
+Rex goes to the Claude conversation that read or posted in that message's thread: its tab, a resumed conversation if
+it's closed, or the picker when several match. Setup is in [`slack/README.md`](slack/README.md).
+
 ## Install
 
 Requires Rex, Python 3 and [fzf](https://github.com/junegunn/fzf). [glow](https://github.com/charmbracelet/glow)
@@ -90,6 +96,11 @@ background.
 
 The screenshot uses made-up conversations: `scripts/demo.py DIR` writes them, and
 `REX_CLAUDE_FIND_DEMO=DIR bin/rex-claude-find` opens the picker on them without scanning your tabs.
+
+## Development
+
+Transcript parsing lives in `lib/claude_index.py` and Rex operations in `lib/rex_ops.py`, shared by the picker and
+the Slack process. Run the tests with `uv run --with slack_bolt python -m unittest discover -s tests`.
 
 ## Limits
 

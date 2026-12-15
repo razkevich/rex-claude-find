@@ -1,0 +1,26 @@
+display_information:
+  name: Open in Rex
+  description: Jump from a Slack message to the Claude Code conversation in Rex that worked on its thread.
+features:
+  bot_user:
+    display_name: Open in Rex
+    always_online: false
+  shortcuts:
+    - name: Open in Rex
+      type: message
+      callback_id: open_in_rex
+      description: Go to the Claude Code conversation that worked on this thread
+    - name: New Claude chat in Rex
+      type: message
+      callback_id: new_claude_chat
+      description: Start a Claude Code conversation about this thread
+oauth_config:
+  scopes:
+    bot:
+      - commands
+settings:
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

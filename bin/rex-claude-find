@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import glob
 import json
 import os
 import re
@@ -7,156 +6,71 @@ import shlex
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+
+SELF = os.path.realpath(__file__)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(SELF)), "lib"))
+import claude_index  # noqa: E402
+import rex_ops  # noqa: E402
 
 # REX_CLAUDE_FIND_DEMO points at a prepared cache (see scripts/demo.py) and skips scanning real tabs.
 DEMO = os.environ.get("REX_CLAUDE_FIND_DEMO")
-CACHE = DEMO or os.path.expanduser("~/.cache/rex-claude-find")
+CACHE = DEMO or claude_index.DEFAULT_CACHE
 INDEX = os.path.join(CACHE, "index.json")
-PROJECTS = os.path.expanduser("~/.claude/projects")
-SELF = os.path.realpath(__file__)
-UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-
-
-def rex(*args):
-    r = subprocess.run(["rex", *args], capture_output=True, text=True)
-    if r.returncode != 0:
-        return None
-    try:
-        return json.loads(r.stdout)
-    except ValueError:
-        return None
-
-
-def claude_session_id(session_id, block_id):
-    data = rex("block", "call", "-s", session_id, "-b", block_id, "program_resume_records") or {}
-    for rec in data.get("records", []):
-        if rec.get("program") == "claude" and rec.get("chosen", True):
-            cmd = rec.get("command") or []
-            for i, arg in enumerate(cmd):
-                if arg in ("--resume", "-r", "--session-id") and i + 1 < len(cmd):
-                    if UUID.match(cmd[i + 1]):
-                        return cmd[i + 1]
-    return None
-
-
-def block_title(session_id, block_id):
-    data = rex("block", "call", "-s", session_id, "-b", block_id, "title") or {}
-    return data.get("title") or ""
-
-
-def transcript_path(sid):
-    hits = glob.glob(os.path.join(PROJECTS, "*", sid + ".jsonl"))
-    return max(hits, key=os.path.getmtime) if hits else None
-
-
-def message_text(content):
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
-    return ""
-
-
-NOISE_TAGS = (
-    "system-reminder", "task-notification", "local-command-stdout", "local-command-stderr",
-    "local-command-caveat", "command-name", "command-message", "command-args",
-    "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook",
-)
-NOISE_RE = re.compile(r"<(%s)>.*?</\1>" % "|".join(NOISE_TAGS), re.S)
-INTERRUPTED_RE = re.compile(r"^\[Request interrupted by user[^\]]*\]$", re.M)
-
-
-def clean(text):
-    text = NOISE_RE.sub("", text)
-    text = INTERRUPTED_RE.sub("", text)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
-
-
-def extract(jsonl, txt_out, msgs_out):
-    title = ""
-    msgs = []
-    with open(jsonl, errors="replace") as f:
-        for raw in f:
-            try:
-                e = json.loads(raw)
-            except ValueError:
-                continue
-            t = e.get("type")
-            if t in ("ai-title", "custom-title"):
-                title = e.get("customTitle") or e.get("aiTitle") or title
-                continue
-            if t not in ("user", "assistant") or e.get("isMeta") or e.get("isCompactSummary"):
-                continue
-            text = clean(message_text((e.get("message") or {}).get("content")))
-            if not text:
-                continue
-            if msgs and msgs[-1]["role"] == t == "assistant":
-                msgs[-1]["text"] += "\n\n" + text
-            else:
-                msgs.append({"role": t, "ts": e.get("timestamp", ""), "text": text})
-    with open(msgs_out, "w") as f:
-        json.dump(msgs, f)
-    with open(txt_out, "w") as f:
-        f.write("\n".join(m["text"] for m in msgs) + "\n")
-    return title
-
-
-def cached_text(sid, jsonl):
-    out = os.path.join(CACHE, sid + ".txt")
-    msgs = os.path.join(CACHE, sid + ".msgs.json")
-    meta = os.path.join(CACHE, sid + ".title")
-    stale = not (os.path.exists(out) and os.path.exists(msgs) and os.path.exists(meta))
-    if stale or os.path.getmtime(msgs) < os.path.getmtime(jsonl):
-        title = extract(jsonl, out, msgs)
-        with open(meta, "w") as f:
-            f.write(title)
-    with open(meta) as f:
-        return out, f.read()
+# Set by `pick --only`: the picker then lists just these conversations, open or not.
+ONLY = [s for s in os.environ.get("REX_CLAUDE_FIND_ONLY", "").split(",") if s]
+NEW_PROMPT = os.environ.get("REX_CLAUDE_FIND_NEW_PROMPT", "")
+NEW_KEY = "new"
+RESUME_PREFIX = "resume:"
 
 
 def build_index():
     if DEMO:
         return load_index()
-    os.makedirs(CACHE, exist_ok=True)
-    sessions = (rex("ls", "--json") or {}).get("sessions", [])
-    blocks = []
-    for s in sessions:
-        for b in (rex("block", "ls", "-s", s["session_id"], "--json") or {}).get("blocks", []):
-            if b.get("creator_name") == "com.superlogical.terminal":
-                blocks.append((s, b))
-
-    def probe(item):
-        s, b = item
-        sid = claude_session_id(s["session_id"], b["block_id"])
-        if not sid:
-            return None
-        jsonl = transcript_path(sid)
-        if not jsonl:
-            return None
-        txt, ai_title = cached_text(sid, jsonl)
-        return {
-            "block_id": b["block_id"],
-            "window_id": b.get("window_id"),
-            "session_id": s["session_id"],
-            "session_label": s.get("label") or "",
-            "title": block_title(s["session_id"], b["block_id"]) or ai_title or sid[:8],
-            "claude_session": sid,
-            "txt": txt,
-            "mtime": os.path.getmtime(jsonl),
-        }
-
-    with ThreadPoolExecutor(16) as pool:
-        rows = [r for r in pool.map(probe, blocks) if r]
+    rows = []
+    for tab in rex_ops.claude_tabs():
+        path = claude_index.transcript_path(tab["claude_session"])
+        if not path:
+            continue
+        conv = claude_index.conversation(tab["claude_session"], path, CACHE)
+        rows.append({**tab, "key": tab["block_id"], "kind": "open",
+                     "title": tab["title"] or conv.title or tab["claude_session"][:8],
+                     "txt": conv.txt, "cwd": conv.cwd, "mtime": conv.mtime})
     rows.sort(key=lambda r: -r["mtime"])
-    with open(INDEX, "w") as f:
-        json.dump(rows, f)
+    os.makedirs(CACHE, exist_ok=True)
+    claude_index._write(INDEX, rows)
     return rows
 
 
 def load_index():
     with open(INDEX) as f:
-        return json.load(f)
+        rows = json.load(f)
+    for r in rows:
+        r.setdefault("key", r["block_id"])
+        r.setdefault("kind", "open")
+    return rows
+
+
+def all_rows():
+    tabs = load_index()
+    if not ONLY:
+        return tabs
+    rows = []
+    for sid in ONLY:
+        open_tabs = [t for t in tabs if t["claude_session"] == sid]
+        if open_tabs:
+            rows.extend(open_tabs)
+            continue
+        path = claude_index.transcript_path(sid)
+        if not path:
+            continue
+        conv = claude_index.conversation(sid, path, CACHE)
+        rows.append({"key": RESUME_PREFIX + sid, "kind": "closed", "claude_session": sid,
+                     "title": conv.title or sid[:8], "session_label": "resume", "txt": conv.txt,
+                     "cwd": conv.cwd, "mtime": conv.mtime})
+    if NEW_PROMPT:
+        rows.append({"key": NEW_KEY, "kind": "new", "title": "＋ New conversation about this thread",
+                     "session_label": "", "txt": None, "mtime": None, "claude_session": None})
+    return rows
 
 
 def ago(ts):
@@ -168,17 +82,20 @@ def ago(ts):
 
 
 def row(line):
-    block_id = line.split("\t", 1)[0]
-    return next((r for r in load_index() if r["block_id"] == block_id), None)
+    key = line.split("\t", 1)[0]
+    return next((r for r in all_rows() if r["key"] == key), None)
 
 
 def cmd_list(query):
     terms = query.lower().split()
     out = []
-    for i, r in enumerate(load_index()):
-        name = (r["title"] + " " + r["session_label"]).lower()
+    for i, r in enumerate(all_rows()):
         hits = 0
         name_hit = False
+        if r["kind"] == "new":
+            out.append((True, 1, i, r, 0))
+            continue
+        name = (r["title"] + " " + r["session_label"]).lower()
         if terms:
             with open(r["txt"], errors="replace") as f:
                 body = f.read().lower()
@@ -186,11 +103,17 @@ def cmd_list(query):
                 continue
             hits = sum(body.count(t) for t in terms)
             name_hit = all(t in name for t in terms)
-        out.append((not name_hit, -hits, i, r, hits))
+        # In --only mode the caller already ranked the conversations, so keep its order.
+        out.append((False if ONLY else not name_hit, 0 if ONLY else -hits, i, r, hits))
     out.sort(key=lambda x: x[:3])
     for _, _, _, r, hits in out:
+        if r["kind"] == "new":
+            print(f"{r['key']}\t\033[1;32m{r['title']}\033[0m")
+            continue
         badge = f"\033[33m{hits} hit{'s' if hits != 1 else ''}\033[0m" if hits else ""
-        print(f"{r['block_id']}\t\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
+        label = f"\033[35mresume\033[0m\033[2m · {ago(r['mtime'])}" if r["kind"] == "closed" \
+            else f"\033[2m{r['session_label']} · {ago(r['mtime'])}"
+        print(f"{r['key']}\t\033[1m{r['title']}\033[0m  {label}\033[0m  {badge}")
 
 
 ANSI_RE = re.compile(r"(\x1b\[[0-9;]*[A-Za-z])")
@@ -234,6 +157,10 @@ def cmd_preview(line, query):
     if not r:
         return
     width = int(os.environ.get("FZF_PREVIEW_COLUMNS", "100"))
+    if r["kind"] == "new":
+        print("\033[1mStarts a new Claude conversation in a new tab with:\033[0m\n")
+        sys.stdout.write(render_markdown(NEW_PROMPT, width))
+        return
     terms = query.split()
     with open(r["txt"][:-4] + ".msgs.json") as f:
         msgs = json.load(f)
@@ -248,7 +175,8 @@ def cmd_preview(line, query):
         summary = f"{len(msgs)} messages · latest first"
     picked = picked[-PREVIEW_MESSAGES:][::-1]
 
-    print(f"\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {summary}\033[0m")
+    where = "not open: Enter resumes it in a new tab" if r["kind"] == "closed" else r["session_label"]
+    print(f"\033[1m{r['title']}\033[0m  \033[2m{where} · {summary}\033[0m")
     print(f"\033[2mclaude --resume {r['claude_session']}\033[0m")
     sys.stdout.flush()
 
@@ -272,27 +200,19 @@ def cmd_preview(line, query):
     sys.stdout.write(highlight(render_markdown("\n---\n\n".join(md), width), terms))
 
 
-def app_client():
-    data = rex("client", "ls", "--json") or {}
-    for c in data.get("clients", []):
-        if (c.get("info") or {}).get("kind") == "app":
-            return c["client_id"]
-    return None
-
-
 def cmd_jump(line):
     r = row(line)
     if not r:
         return
-    subprocess.run(["rex", "focus", "-s", r["session_id"], r["block_id"]], capture_output=True)
-    client = app_client()
-    res = subprocess.run(
-        ["rex", *(["-C", client] if client else []), "do", "session.select",
-         f"session_id={r['session_id']}", f"window_id={r['window_id']}"],
-        capture_output=True, text=True,
-    )
-    if res.returncode != 0:
-        print(res.stderr.strip() or "could not switch tabs", file=sys.stderr)
+    try:
+        if r["kind"] == "new":
+            rex_ops.new_conversation(NEW_PROMPT)
+        elif r["kind"] == "closed":
+            rex_ops.resume(r["claude_session"], r["cwd"], r["title"])
+        else:
+            rex_ops.select(r["session_id"], r["window_id"], r["block_id"])
+    except rex_ops.RexError as e:
+        print(e, file=sys.stderr)
         input("\nPress Enter to close")
 
 
@@ -308,13 +228,19 @@ def cmd_refresh():
         urllib.request.urlopen(req, timeout=2).read()
 
 
-def cmd_pick():
+def cmd_pick(args):
+    if "--only" in args:
+        os.environ["REX_CLAUDE_FIND_ONLY"] = args[args.index("--only") + 1]
+    if "--new-prompt" in args:
+        os.environ["REX_CLAUDE_FIND_NEW_PROMPT"] = args[args.index("--new-prompt") + 1]
     if not os.path.exists(INDEX):
         build_index()
     me = shlex.quote(SELF)
+    header = "Claude conversations that touched this Slack thread · enter jump/resume" \
+        if "--only" in args else "enter jump · ctrl-r rescan"
     fzf = [
         "fzf", "--ansi", "--disabled", "--delimiter", "\t", "--with-nth", "2..",
-        "--prompt", "claude › ", "--header", "enter jump · ctrl-r rescan",
+        "--prompt", "claude › ", "--header", header,
         "--layout", "reverse", "--no-sort", "--info", "inline-right",
         "--preview", f"{me} preview {{}} {{q}}", "--preview-window", "right,60%,wrap,~2",
         "--listen",
@@ -332,7 +258,7 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "pick"
     rest = sys.argv[2:]
     if cmd == "pick":
-        cmd_pick()
+        cmd_pick(rest)
     elif cmd == "refresh":
         cmd_refresh()
     elif cmd == "index":
@@ -344,7 +270,7 @@ def main():
     elif cmd == "jump":
         cmd_jump(rest[0])
     else:
-        sys.exit(f"usage: {sys.argv[0]} [pick|index|list Q|preview ROW Q|jump ROW]")
+        sys.exit(f"usage: {sys.argv[0]} [pick [--only ID,ID] [--new-prompt TEXT]|index|list Q|preview ROW Q|jump ROW]")
 
 
 if __name__ == "__main__":
