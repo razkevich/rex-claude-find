@@ -10,9 +10,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 CACHE = os.path.expanduser("~/.cache/rex-claude-find")
-STATE = os.path.expanduser("~/.local/share/rex-claude-find")
-STARS = os.path.join(STATE, "stars.json")
-MODE = os.path.join(STATE, "mode")
 INDEX = os.path.join(CACHE, "index.json")
 PROJECTS = os.path.expanduser("~/.claude/projects")
 SELF = os.path.realpath(__file__)
@@ -171,57 +168,10 @@ def row(line):
     return next((r for r in load_index() if r["block_id"] == block_id), None)
 
 
-def load_stars():
-    try:
-        with open(STARS) as f:
-            return set(json.load(f))
-    except (OSError, ValueError):
-        return set()
-
-
-def save_stars(stars):
-    os.makedirs(STATE, exist_ok=True)
-    with open(STARS, "w") as f:
-        json.dump(sorted(stars), f)
-
-
-def starred_only():
-    try:
-        with open(MODE) as f:
-            return f.read().strip() == "starred"
-    except OSError:
-        return False
-
-
-def prompt():
-    return "★ starred › " if starred_only() else "claude › "
-
-
-def cmd_star(line):
-    r = row(line)
-    if not r:
-        return
-    stars = load_stars()
-    stars ^= {r["claude_session"]}
-    save_stars(stars)
-
-
-def cmd_toggle_mode():
-    os.makedirs(STATE, exist_ok=True)
-    new = "all" if starred_only() else "starred"
-    with open(MODE, "w") as f:
-        f.write(new)
-    print(prompt())
-
-
 def cmd_list(query):
     terms = query.lower().split()
-    stars = load_stars()
-    only = starred_only()
     out = []
     for i, r in enumerate(load_index()):
-        if only and r["claude_session"] not in stars:
-            continue
         name = (r["title"] + " " + r["session_label"]).lower()
         hits = 0
         name_hit = False
@@ -236,8 +186,7 @@ def cmd_list(query):
     out.sort(key=lambda x: x[:3])
     for _, _, _, r, hits in out:
         badge = f"\033[33m{hits} hits\033[0m" if hits else ""
-        star = "\033[33m★\033[0m " if r["claude_session"] in stars else "  "
-        print(f"{r['block_id']}\t{star}\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
+        print(f"{r['block_id']}\t\033[1m{r['title']}\033[0m  \033[2m{r['session_label']} · {ago(r['mtime'])}\033[0m  {badge}")
 
 
 ANSI_RE = re.compile(r"(\x1b\[[0-9;]*[A-Za-z])")
@@ -356,14 +305,12 @@ def cmd_pick():
     me = shlex.quote(SELF)
     fzf = [
         "fzf", "--ansi", "--disabled", "--delimiter", "\t", "--with-nth", "2..",
-        "--prompt", prompt(), "--header", "enter jump · ctrl-s star · ctrl-t starred/all · ctrl-r rescan",
+        "--prompt", "claude › ", "--header", "enter jump · ctrl-r rescan",
         "--layout", "reverse", "--no-sort", "--info", "inline-right",
         "--preview", f"{me} preview {{}} {{q}}", "--preview-window", "right,60%,wrap,~2",
         "--listen",
         "--bind", f"start:reload({me} list {{q}})+execute-silent({me} refresh &)",
         "--bind", f"change:reload:{me} list {{q}}",
-        "--bind", f"ctrl-s:execute-silent({me} star {{}})+reload({me} list {{q}})",
-        "--bind", f"ctrl-t:transform-prompt({me} toggle-mode)+reload({me} list {{q}})",
         "--bind", f"ctrl-r:execute-silent({me} index)+reload({me} list {{q}})",
         "--bind", f"enter:become({me} jump {{}})",
         "--bind", f"double-click:become({me} jump {{}})",
@@ -381,10 +328,6 @@ def main():
         cmd_refresh()
     elif cmd == "index":
         build_index()
-    elif cmd == "star":
-        cmd_star(rest[0])
-    elif cmd == "toggle-mode":
-        cmd_toggle_mode()
     elif cmd == "list":
         cmd_list(" ".join(rest))
     elif cmd == "preview":
@@ -392,7 +335,7 @@ def main():
     elif cmd == "jump":
         cmd_jump(rest[0])
     else:
-        sys.exit(f"usage: {sys.argv[0]} [pick|index|list Q|preview ROW Q|jump ROW|star ROW|toggle-mode]")
+        sys.exit(f"usage: {sys.argv[0]} [pick|index|list Q|preview ROW Q|jump ROW]")
 
 
 if __name__ == "__main__":

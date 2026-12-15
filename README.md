@@ -12,8 +12,6 @@ tab across all your sessions to the ones whose name or conversation contains you
   query it shows only the messages containing your words, starting near the match, with the words highlighted.
 - Task notifications, system reminders and compaction summaries are left out.
 - Searches your prompts and Claude's replies, not tool output.
-- Star the conversations you care about and switch the list to starred only. Stars follow the Claude
-  session, so they survive resuming it in a new pane, and the picker remembers which view you used last.
 
 ## Starred tabs in the sidebar
 
@@ -68,8 +66,6 @@ pulling a new version, run `./reload.sh`: it rewrites a marker comment in `init.
 | Key | Action |
 | --- | --- |
 | Enter, double-click | Jump to the tab |
-| Ctrl-S | Star or unstar the conversation |
-| Ctrl-T | Show only starred conversations, or all |
 | Esc | Close |
 | Ctrl-R | Re-scan tabs |
 
