@@ -10,6 +10,8 @@ tab across all your sessions to the ones whose name or conversation contains you
 - Name matches rank first, then tabs with the most hits. The preview shows the matching lines.
 - With no query, tabs are listed by most recent activity, and the preview shows the end of each conversation.
 - Searches your prompts and Claude's replies, not tool output.
+- Star the conversations you care about and switch the list to starred only. Stars follow the Claude
+  session, so they survive resuming it in a new pane, and the picker remembers which view you used last.
 
 ## How it works
 
@@ -45,6 +47,8 @@ The action is also in the command palette as **Find Claude Tab…**.
 | Key | Action |
 | --- | --- |
 | Enter, double-click | Jump to the tab |
+| Ctrl-S | Star or unstar the conversation |
+| Ctrl-T | Show only starred conversations, or all |
 | Esc | Close |
 | Ctrl-R | Re-scan tabs |
 
