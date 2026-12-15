@@ -83,6 +83,44 @@ function M.setup_star(opts)
     end,
   }
 
+  rex.action{
+    name = "starred_tabs",
+    title = "Starred Tabs…",
+    description = "Pick a starred tab in any session and go to it",
+    keywords = "star favorite pin bookmark filter",
+    run = function(ctx, args)
+      local items = {}
+      local sessions = rex.call("session.list") or {}
+      for _, s in ipairs(sessions.sessions or {}) do
+        -- session.view refuses sessions this action's connection hasn't attached to.
+        rex.call("session.attach", { session_id = s.session_id })
+        local view = rex.call("session.view", { session_id = s.session_id }) or {}
+        for _, w in ipairs(view.windows or {}) do
+          local label = w.label or ""
+          if label:sub(1, #STAR) == STAR then
+            items[#items + 1] = {
+              id = s.session_id .. " " .. w.window_id,
+              title = label:sub(#STAR + 1),
+              subtitle = s.label,
+              icon = "star",
+            }
+          end
+        end
+      end
+      if #items == 0 then
+        items[1] = { id = "none", title = "No starred tabs", subtitle = "Press " .. (opts.star_key or "cmd+shift+8") .. " on a tab to star it" }
+      end
+      local choice = rex.ui.pick{ title = "Starred tabs", placeholder = "Filter starred tabs", items = items }
+      if not choice or choice == "none" then return end
+      local session_id, window_id = choice:match("^(%S+) (%S+)$")
+      rex.client.queue("session.select", { session_id = session_id, window_id = window_id })
+    end,
+  }
+
+  if opts.starred_key ~= false then
+    rex.bind(opts.starred_key or "cmd+alt+8", "starred_tabs")
+  end
+
   if opts.star_key ~= false then
     rex.bind(opts.star_key or "cmd+shift+8", "toggle_star")
   end

@@ -19,6 +19,9 @@ tab across all your sessions to the ones whose name or conversation contains you
 the current tab's name. Type `★` in Rex's sidebar tab filter to show only starred tabs. Press it again to
 unstar: the tab's name goes back to whatever its program sets.
 
+<kbd>⌘</kbd><kbd>⌥</kbd><kbd>8</kbd> (**Starred Tabs…**) opens the command palette with only your starred tabs,
+across all sessions. Pick one to go to it.
+
 A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works)
 stop until you unstar it.
 
@@ -48,7 +51,7 @@ dofile("/path/to/rex-claude-find/claude_find.lua").setup{ key = "cmd+shift+f" }
 ```
 
 Options for `setup`: `key` (a Rex key string, or `false` for no binding), `star_key` (same, for
-Toggle Star; default `cmd+shift+8`), `bounds`
+Toggle Star; default `cmd+shift+8`), `starred_key` (same, for Starred Tabs; default `cmd+alt+8`), `bounds`
 (`{ x, y, w, h }` as fractions of the window), `script` (path to the picker).
 The action is also in the command palette as **Find Claude Tab…**.
 
