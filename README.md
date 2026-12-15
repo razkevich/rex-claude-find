@@ -15,7 +15,7 @@ tab across all your sessions to the ones whose name or conversation contains you
 
 ## Starred tabs in the sidebar
 
-<kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> (or **Toggle Star on Tab** in the command palette) puts `★ ` in front of
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>8</kbd> (or **Toggle Star on Tab** in the command palette) puts `★ ` in front of
 the current tab's name. Type `★` in Rex's sidebar tab filter to show only starred tabs. Press it again to
 unstar: the tab's name goes back to whatever its program sets.
 
@@ -48,7 +48,7 @@ dofile("/path/to/rex-claude-find/claude_find.lua").setup{ key = "cmd+shift+f" }
 ```
 
 Options for `setup`: `key` (a Rex key string, or `false` for no binding), `star_key` (same, for
-Toggle Star; default `cmd+shift+s`), `bounds`
+Toggle Star; default `cmd+shift+8`), `bounds`
 (`{ x, y, w, h }` as fractions of the window), `script` (path to the picker).
 The action is also in the command palette as **Find Claude Tab…**.
 

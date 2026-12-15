@@ -84,7 +84,7 @@ function M.setup_star(opts)
   }
 
   if opts.star_key ~= false then
-    rex.bind(opts.star_key or "cmd+shift+s", "toggle_star")
+    rex.bind(opts.star_key or "cmd+shift+8", "toggle_star")
   end
 end
 
