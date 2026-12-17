@@ -39,11 +39,11 @@ In the picker:
 
 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> puts `* ` in front of the current tab's name, so typing `*` in the sidebar
 filter (<kbd>⌘</kbd><kbd>S</kbd>) shows only starred tabs. Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd> again to
-unstar: the tab's name goes back to whatever its program sets. **Starred Tabs…** in the command palette lists only
+unstar: the `* ` comes off and the name stays. **Starred Tabs…** in the command palette lists only
 your starred tabs, across all sessions, and goes to the one you pick.
 
-A starred tab keeps a fixed name, so live title updates from Claude Code (such as the `✳` while it works) stop until
-you unstar it.
+Starring fixes the tab's name, so live title updates from Claude Code (such as the `✳` while it works) stop showing in
+it. To hand the name back to Claude, rename the tab to an empty name.
 
 ## Closed conversations and Slack threads
 

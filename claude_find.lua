@@ -78,9 +78,9 @@ function M.setup_star(opts)
       local w = current_window(ctx)
       if not w then return end
       local label = w.label or ""
-      if star_prefix(label) then
-        -- An empty label restores Rex's default, which hands the tab's name back to its program.
-        rex.session.set_window_label{ window_id = w.window_id, label = "" }
+      local prefix = star_prefix(label)
+      if prefix then
+        rex.session.set_window_label{ window_id = w.window_id, label = label:sub(#prefix + 1) }
         return
       end
       local custom = label ~= "" and not label:match("^Window %x+$")
