@@ -119,13 +119,14 @@ def claude_session():
 
 def open_tab(name, cwd, command):
     """Open a tab running command in the claude session, creating the session if needed. Returns its ids."""
+    # --interactive reads ~/.zshrc, where tools like claude are often put on PATH; the login environment alone misses them.
     sid = claude_session()
     if sid:
-        out = call("window", "new", name, "-s", sid, "-c", cwd, "--json", "--", *command)
+        out = call("window", "new", name, "-s", sid, "-c", cwd, "--interactive", "--json", "--", *command)
         if not out:
             raise RexError("Rex couldn't open a tab.")
         return sid, out.get("window_id"), (out.get("block_ids") or [None])[0]
-    out = call("new", SESSION_LABEL, "-c", cwd, "--window", name, "--json", "--", *command)
+    out = call("new", SESSION_LABEL, "-c", cwd, "--window", name, "--interactive", "--json", "--", *command)
     if not out:
         raise RexError("Rex couldn't create the claude session.")
     first = (out.get("initial_windows") or [{}])[0]
