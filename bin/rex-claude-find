@@ -87,9 +87,24 @@ def row(line):
     return next((r for r in all_rows() if r["key"] == key), None)
 
 
+TERM_RE = re.compile(r'"([^"]*)"?|(\S+)')
+
+
+def query_terms(query):
+    """Words, plus "quoted phrases" kept whole; an unclosed quote runs to the end."""
+    if claude_index.parse_permalink(query):
+        return []
+    terms = []
+    for phrase, word in TERM_RE.findall(query):
+        term = (phrase if phrase else word).strip()
+        if term:
+            terms.append(term)
+    return terms
+
+
 def cmd_list(query):
     thread = claude_index.parse_permalink(query)
-    terms = [] if thread else query.lower().split()
+    terms = [t.lower() for t in query_terms(query)]
     out = []
     for i, r in enumerate(all_rows()):
         group = 0 if r["kind"] == "open" else 1
@@ -157,7 +172,7 @@ def cmd_preview(line, query):
     if not r:
         return
     width = int(os.environ.get("FZF_PREVIEW_COLUMNS", "100"))
-    terms = [] if claude_index.parse_permalink(query) else query.split()
+    terms = query_terms(query)
     with open(r["txt"][:-4] + ".msgs.json") as f:
         msgs = json.load(f)
     if terms:

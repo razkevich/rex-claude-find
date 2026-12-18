@@ -26,7 +26,8 @@ In the picker:
 
 ## Searching
 
-- Every word must appear in the tab's name, its session's name, or its conversation (case-insensitive).
+- Every word must appear in the tab's name, its session's name, or its conversation (case-insensitive). Put words in
+  quotes, like `"logical replication"`, to match them as an exact phrase.
 - Open tabs come first, then closed conversations. Within each, names that match come first, then the most hits.
   With no query, both are listed by most recent activity.
 - The preview shows the conversation as rendered Markdown, one block per message, newest first. With a query it shows
